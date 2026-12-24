@@ -1,19 +1,17 @@
 import { Database } from "bun:sqlite";
 import { join } from "path";
-import { ensureDataDir } from "./index";
-
-const DATA_DIR = join(import.meta.dir, "../../data");
+import { dataDir, ensureDataDir } from "./index";
 
 let tokensDb: Database | null = null;
+let tokensPath: string | null = null;
 
 function getTokensDb(): Database {
-  if (tokensDb) {
-    return tokensDb;
-  }
-
+  const dbPath = join(dataDir(), "tokens.db");
+  if (tokensDb && tokensPath === dbPath) return tokensDb;
+  closeTokensDb();
   ensureDataDir();
-  const dbPath = join(DATA_DIR, "tokens.db");
   tokensDb = new Database(dbPath);
+  tokensPath = dbPath;
 
   // Initialize schema
   tokensDb.exec(`
@@ -76,5 +74,6 @@ export function closeTokensDb(): void {
   if (tokensDb) {
     tokensDb.close();
     tokensDb = null;
+    tokensPath = null;
   }
 }

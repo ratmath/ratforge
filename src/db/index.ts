@@ -1,20 +1,20 @@
 import { Database } from "bun:sqlite";
-import { join } from "path";
+import { join, resolve } from "path";
 import { mkdirSync, existsSync } from "fs";
 
-const DATA_DIR = join(import.meta.dir, "../../data");
+export function dataDir(): string {
+  return resolve(process.env.RATFORGE_DATA_DIR || join(import.meta.dir, "../../data"));
+}
 
 // Cache of open database connections per user
 const userDbCache = new Map<string, Database>();
 
 export function ensureDataDir(): void {
-  if (!existsSync(DATA_DIR)) {
-    mkdirSync(DATA_DIR, { recursive: true });
-  }
+  mkdirSync(dataDir(), { recursive: true });
 }
 
 export function getUserDataDir(userId: string): string {
-  const userDir = join(DATA_DIR, userId);
+  const userDir = join(dataDir(), userId);
   if (!existsSync(userDir)) {
     mkdirSync(userDir, { recursive: true });
   }
@@ -22,22 +22,22 @@ export function getUserDataDir(userId: string): string {
 }
 
 export function getUserDb(userId: string): Database {
-  // Return cached connection if exists
-  const cached = userDbCache.get(userId);
+  // Keep separate data roots isolated even for identical user IDs.
+  const dbPath = join(dataDir(), userId, "events.db");
+  const cached = userDbCache.get(dbPath);
   if (cached) {
     return cached;
   }
 
   // Create user directory and database
-  const userDir = getUserDataDir(userId);
-  const dbPath = join(userDir, "events.db");
+  getUserDataDir(userId);
   const db = new Database(dbPath);
   
   // Initialize schema
   initUserSchema(db);
   
   // Cache and return
-  userDbCache.set(userId, db);
+  userDbCache.set(dbPath, db);
   return db;
 }
 
@@ -57,15 +57,16 @@ function initUserSchema(db: Database): void {
 }
 
 export function closeUserDb(userId: string): void {
-  const db = userDbCache.get(userId);
+  const dbPath = join(dataDir(), userId, "events.db");
+  const db = userDbCache.get(dbPath);
   if (db) {
     db.close();
-    userDbCache.delete(userId);
+    userDbCache.delete(dbPath);
   }
 }
 
 export function closeAllDbs(): void {
-  for (const [userId, db] of userDbCache) {
+  for (const db of userDbCache.values()) {
     db.close();
   }
   userDbCache.clear();
